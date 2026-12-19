@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin · Campus Lost &amp; Found</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="site-header"></div>
+<main class="wrap">
+  <!-- login -->
+  <section id="login" hidden style="max-width:460px;margin:0 auto">
+    <div class="page-head"><h1>Administrator</h1><p>Sign in to review reports and handle claims.</p></div>
+    <form class="panel" id="alogin" novalidate>
+      <div class="form-grid">
+        <div class="full"><label for="au">Username</label><input type="text" id="au" autocomplete="username"></div>
+        <div class="full"><label for="ap">Password</label><input type="password" id="ap" autocomplete="current-password"></div>
+      </div>
+      <p class="err" id="aerr" role="alert"></p>
+      <button class="btn" type="submit">Sign in</button>
+      <p class="soft" style="margin:1rem 0 0;font-size:.88rem">Demo login for the course project: <b>admin</b> / <b>admin123</b></p>
+    </form>
+  </section>
+
+  <!-- dashboard -->
+  <section id="dash" hidden>
+    <div class="page-head admin-top">
+      <div><h1>Report management</h1><p style="margin:0">Review, approve, edit, remove, and mark items as returned.</p></div>
+      <div style="display:flex;gap:.6rem;flex-wrap:wrap">
+        <label class="switch panel" style="padding:.6rem .9rem;margin:0"><input type="checkbox" id="req-approval"> Approve reports before they go public</label>
+        <button class="btn small ghost" id="alogout" type="button">Sign out</button>
+      </div>
+    </div>
+
+    <div class="stats" id="astats"></div>
+
+    <div class="tabs">
+      <button class="on" id="tab-r" type="button">Reports</button>
+      <button id="tab-c" type="button">Claims &amp; messages <span id="claim-n"></span></button>
+    </div>
+
+    <div id="pane-r">
+      <div class="filters" style="grid-template-columns:2fr 1fr 1fr">
+        <div><label for="aq">Search reports</label><input type="search" id="aq" placeholder="Name, place, reporter…"></div>
+        <div><label for="af">Show</label><select id="af">
+          <option value="all">All reports</option><option value="pending">Waiting for approval</option>
+          <option value="lost">Lost</option><option value="found">Found</option>
+          <option value="review">Under review</option><option value="returned">Returned</option></select></div>
+        <div><label>&nbsp;</label><button class="btn small ghost" id="reset" type="button" style="width:100%">Reset demo data</button></div>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Item</th><th>Type</th><th>Where / when</th><th>Reporter (private)</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody id="rows"></tbody></table></div>
+    </div>
+
+    <div id="pane-c" hidden><div id="claims"></div></div>
+  </section>
+</main>
+
+<dialog id="dlg">
+  <form id="edit" method="dialog" novalidate>
+    <h2>Edit report</h2>
+    <div class="form-grid">
+      <div class="full"><label for="e-name">Item name</label><input type="text" id="e-name"></div>
+      <div><label for="e-cat">Category</label><select id="e-cat"></select></div>
+      <div><label for="e-date">Date</label><input type="date" id="e-date"></div>
+      <div class="full"><label for="e-loc">Location</label><input type="text" id="e-loc"></div>
+      <div class="full"><label for="e-desc">Description</label><textarea id="e-desc"></textarea></div>
+    </div>
+    <p class="err" id="e-err"></p>
+    <div class="dlg-actions"><button class="btn ghost small" value="cancel" type="button" id="e-cancel">Cancel</button><button class="btn small" type="submit">Save changes</button></div>
+  </form>
+</dialog>
+
+<div id="site-footer"></div>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+<script>
+LF.ready.then(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var editing = null;
+
+  function gate() {
+    var on = LF.isAdmin();
+    $('login').hidden = on; $('dash').hidden = !on;
+    if (on) render();
+  }
+
+  $('alogin').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (LF.adminSignIn($('au').value, $('ap').value)) { $('aerr').textContent = ''; gate(); }
+    else $('aerr').textContent = 'Wrong username or password.';
+  });
+  $('alogout').onclick = function () { LF.adminSignOut(); gate(); };
+
+  $('req-approval').checked = LF.settings().requireApproval;
+  $('req-approval').addEventListener('change', function () {
+    LF.saveSettings({ requireApproval: this.checked });
+    LF.toast(this.checked ? 'New reports now need approval' : 'New reports go live immediately');
+  });
+
+  $('tab-r').onclick = function () { tab('r'); };
+  $('tab-c').onclick = function () { tab('c'); };
+  function tab(w) {
+    $('pane-r').hidden = w !== 'r'; $('pane-c').hidden = w !== 'c';
+    $('tab-r').classList.toggle('on', w === 'r'); $('tab-c').classList.toggle('on', w === 'c');
+  }
+
+  $('aq').addEventListener('input', render);
+  $('af').addEventListener('change', render);
+  $('reset').hidden = LF.mode() === 'cloud';
+  $('reset').onclick = function () {
+    if (confirm('Reset all reports and claims back to the sample data? Student accounts are kept.')) { LF.resetDemo(); render(); LF.toast('Demo data restored'); }
+  };
+
+  LF.CATEGORIES.forEach(function (c) { $('e-cat').insertAdjacentHTML('beforeend', '<option value="' + c.id + '">' + c.label + '</option>'); });
+
+  function render() {
+    var all = LF.items(), cl = LF.claims();
+    var pend = all.filter(function (i) { return !i.approved; }).length;
+    var openClaims = cl.filter(function (c) { return !c.handled; }).length;
+    $('astats').innerHTML =
+      '<div class="stat"><b>' + all.length + '</b><span>All reports</span></div>' +
+      '<div class="stat"><b>' + pend + '</b><span>Waiting for approval</span></div>' +
+      '<div class="stat"><b>' + openClaims + '</b><span>Open claims</span></div>' +
+      '<div class="stat"><b>' + all.filter(function (i) { return i.status === 'returned'; }).length + '</b><span>Returned</span></div>';
+    $('claim-n').textContent = openClaims ? '(' + openClaims + ')' : '';
+
+    var q = $('aq').value.toLowerCase().trim(), f = $('af').value;
+    var list = all.filter(function (i) {
+      if (f === 'pending' && i.approved) return false;
+      if (f === 'lost' && i.type !== 'lost') return false;
+      if (f === 'found' && i.type !== 'found') return false;
+      if (f === 'review' && i.status !== 'review') return false;
+      if (f === 'returned' && i.status !== 'returned') return false;
+      if (q && (i.name + ' ' + i.location + ' ' + i.reporterName + ' ' + i.desc).toLowerCase().indexOf(q) === -1) return false;
+      return true;
+    });
+
+    $('rows').innerHTML = list.length ? list.map(function (i) {
+      return '<tr data-id="' + LF.esc(i.id) + '">' +
+        '<td><a href="item.html?id=' + encodeURIComponent(i.id) + '"><b>' + LF.esc(i.name) + '</b></a><br><span class="soft">' + LF.esc(LF.cat(i.category).label) + '</span>' +
+        (!i.approved ? '<br><span class="pending-pill">Awaiting approval</span>' : '') + '</td>' +
+        '<td><span class="tag ' + i.type + '">' + i.type + '</span></td>' +
+        '<td>' + LF.esc(i.location) + '<br><span class="soft">' + LF.prettyDate(i.date) + '</span></td>' +
+        '<td>' + LF.esc(i.reporterName) + '<br><span class="soft">' + LF.esc(i.contact) + '</span></td>' +
+        '<td><select data-act="status" aria-label="Status">' +
+          ['available', 'review', 'returned'].map(function (s) {
+            return '<option value="' + s + '"' + (i.status === s ? ' selected' : '') + '>' + ({ available: i.type === 'lost' ? 'Still missing' : 'Available', review: 'Under review', returned: 'Returned' })[s] + '</option>';
+          }).join('') + '</select></td>' +
+        '<td>' + (!i.approved ? '<button class="btn small teal" data-act="approve" type="button">Approve</button>' : '') +
+        '<button class="btn small ghost" data-act="edit" type="button">Edit</button>' +
+        '<button class="btn small danger" data-act="del" type="button">Remove</button></td></tr>';
+    }).join('') : '<tr><td colspan="6" class="soft" style="text-align:center;padding:2rem">No reports match.</td></tr>';
+
+    $('claims').innerHTML = cl.length ? cl.map(function (c) {
+      var it = LF.getItem(c.itemId);
+      return '<div class="claim' + (c.handled ? ' done' : '') + '" data-cid="' + LF.esc(c.id) + '">' +
+        '<div class="row"><b>About: ' + (it ? '<a href="item.html?id=' + encodeURIComponent(it.id) + '">' + LF.esc(it.name) + '</a>' : LF.esc(c.itemName) + ' (removed)') + '</b>' +
+        '<span class="soft">' + new Date(c.created).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + '</span></div>' +
+        '<p style="margin:.5rem 0">' + LF.esc(c.message) + '</p>' +
+        '<p class="soft" style="margin:0 0 .7rem">From ' + LF.esc(c.name) + ' · ' + LF.esc(c.contact) + '</p>' +
+        (c.handled ? '<span class="badge">Handled</span>' :
+          '<button class="btn small teal" data-cact="done" type="button">Mark handled</button> ' +
+          (it && it.status !== 'returned' ? '<button class="btn small" data-cact="returned" type="button">Ownership confirmed: mark item Returned</button>' : '')) +
+        '</div>';
+    }).join('') : '<div class="empty">No claims yet. When a student messages you about an item, it shows up here.</div>';
+  }
+
+  $('rows').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-act]'); if (!b) return;
+    var id = b.closest('tr').dataset.id, act = b.dataset.act;
+    if (act === 'approve') { LF.updateItem(id, { approved: true }); LF.toast('Report approved and now public'); render(); }
+    if (act === 'del') {
+      var it = LF.getItem(id);
+      if (confirm('Remove "' + it.name + '"? This also deletes claims about it.')) { LF.removeItem(id); LF.toast('Report removed'); render(); }
+    }
+    if (act === 'edit') {
+      var r = LF.getItem(id); editing = id;
+      $('e-name').value = r.name; $('e-cat').value = r.category; $('e-date').value = r.date;
+      $('e-loc').value = r.location; $('e-desc').value = r.desc; $('e-err').textContent = '';
+      $('dlg').showModal();
+    }
+  });
+  $('rows').addEventListener('change', function (e) {
+    var s = e.target.closest('select[data-act=status]'); if (!s) return;
+    LF.updateItem(s.closest('tr').dataset.id, { status: s.value });
+    LF.toast('Status updated'); render();
+  });
+
+  $('claims').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-cact]'); if (!b) return;
+    var cid = b.closest('.claim').dataset.cid;
+    var claim = LF.claims().filter(function (c) { return c.id === cid; })[0];
+    LF.updateClaim(cid, { handled: true });
+    if (b.dataset.cact === 'returned' && claim) { LF.updateItem(claim.itemId, { status: 'returned' }); LF.toast('Item marked as returned'); }
+    else LF.toast('Marked as handled');
+    render();
+  });
+
+  $('e-cancel').onclick = function () { $('dlg').close(); };
+  $('edit').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var n = $('e-name').value.trim(), l = $('e-loc').value.trim(), d = $('e-desc').value.trim();
+    if (n.length < 3 || l.length < 2 || d.length < 10 || !$('e-date').value) { $('e-err').textContent = 'Please fill every field properly (description needs 10+ characters).'; return; }
+    LF.updateItem(editing, { name: n, category: $('e-cat').value, date: $('e-date').value, location: l, desc: d });
+    $('dlg').close(); LF.toast('Report updated'); render();
+  });
+
+  gate();
+});
+</script>
+</body>
+</html>

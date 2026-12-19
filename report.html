@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Report an item · Campus Lost &amp; Found</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="site-header"></div>
+<main class="wrap" style="max-width:760px">
+  <div class="page-head">
+    <h1>Report an item</h1>
+    <p>The more specific you are, the easier it is for the right person to recognise it.</p>
+  </div>
+
+  <div class="panel" id="panel">
+    <form id="form" novalidate>
+      <div class="type-pick" role="radiogroup" aria-label="Type of report">
+        <div><input type="radio" name="type" id="t-lost" value="lost" checked><label class="l" for="t-lost"><b>I lost something</b><span>Post it so finders can spot it</span></label></div>
+        <div><input type="radio" name="type" id="t-found" value="found"><label class="f" for="t-found"><b>I found something</b><span>Help the owner recognise it</span></label></div>
+      </div>
+
+      <div class="form-grid" style="margin-top:1.2rem">
+        <div class="full" data-f="name"><label for="name">Item name</label><input type="text" id="name" maxlength="70" placeholder="e.g. Blue steel water bottle"><div class="err"></div></div>
+        <div data-f="category"><label for="category">Category</label><select id="category"><option value="">Choose one…</option></select><div class="err"></div></div>
+        <div data-f="date"><label for="date" id="date-label">Date lost</label><input type="date" id="date"><div class="err"></div></div>
+        <div data-f="location"><label for="location" id="loc-label">Where did you lose it?</label><input type="text" id="location" list="places" maxlength="70" placeholder="Start typing a place"><datalist id="places"></datalist><div class="err"></div></div>
+        <div data-f="color"><label for="color">Colour <small>(optional)</small></label><input type="text" id="color" maxlength="30" placeholder="e.g. Black with red strap"></div>
+        <div class="full" data-f="desc"><label for="desc">Short description</label><textarea id="desc" maxlength="400" placeholder="Marks, stickers, brand, what's inside, anything that helps tell it apart from similar items."></textarea><div class="err"></div></div>
+        <div class="full"><label for="photo">Photo <small>(optional)</small></label><input type="file" id="photo" accept="image/*"><img id="prev" class="photo-prev" alt="Photo preview" hidden></div>
+        <div class="full" data-f="contact"><label for="contact">Your phone or email <small>(private)</small></label><input type="text" id="contact" maxlength="80" placeholder="Only the administrator can see this">
+          <div class="private-note">🔒 This is never shown on the public page. Only the administrator can see it, in case they need to reach you about a match.</div><div class="err"></div></div>
+      </div>
+      <p class="err" id="form-err" role="alert"></p>
+      <button class="btn" type="submit" id="submit">Post report</button>
+    </form>
+
+    <div class="success" id="done" hidden>
+      <div class="big">✅</div>
+      <h2 id="done-title">Report posted</h2>
+      <p class="soft" id="done-msg"></p>
+      <p><a class="btn" id="done-link" href="#">View my report</a> <a class="btn ghost" href="report.html">Post another</a></p>
+    </div>
+  </div>
+</main>
+<div id="site-footer"></div>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+<script>
+LF.ready.then(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var user = LF.currentUser();
+  if (!user) { location.replace('login.html?next=report.html'); return; }
+
+  LF.CATEGORIES.forEach(function (c) {
+    $('category').insertAdjacentHTML('beforeend', '<option value="' + c.id + '">' + c.icon + ' ' + LF.esc(c.label) + '</option>');
+  });
+  LF.PLACES.forEach(function (p) { $('places').insertAdjacentHTML('beforeend', '<option value="' + LF.esc(p) + '">'); });
+  $('date').max = LF.today();
+  $('date').value = LF.today();
+  $('contact').value = user.email;
+
+  var photo = '';
+
+  function type() { return document.querySelector('input[name=type]:checked').value; }
+  function syncType() {
+    var lost = type() === 'lost';
+    $('date-label').textContent = lost ? 'Date lost' : 'Date found';
+    $('loc-label').textContent = lost ? 'Where did you lose it?' : 'Where did you find it?';
+    $('name').placeholder = lost ? 'e.g. Blue steel water bottle' : 'e.g. Set of keys with red keychain';
+    $('submit').textContent = lost ? 'Post lost report' : 'Post found report';
+    $('submit').className = 'btn ' + (lost ? '' : 'teal');
+  }
+  document.querySelectorAll('input[name=type]').forEach(function (r) { r.addEventListener('change', syncType); });
+  if (new URLSearchParams(location.search).get('type') === 'found') $('t-found').checked = true;
+  syncType();
+
+  $('photo').addEventListener('change', function () {
+    var f = this.files[0];
+    if (!f) { photo = ''; $('prev').hidden = true; return; }
+    LF.shrinkImage(f, 600).then(function (d) { photo = d; $('prev').src = d; $('prev').hidden = false; })
+      .catch(function (e) { photo = ''; $('prev').hidden = true; $('photo').value = ''; $('form-err').textContent = e.message; });
+  });
+
+  function setErr(field, msg) {
+    var box = document.querySelector('[data-f=' + field + ']');
+    box.classList.toggle('invalid', !!msg);
+    box.querySelector('.err').textContent = msg || '';
+    return !msg;
+  }
+
+  function validate() {
+    var ok = true;
+    var v = function (id) { return $(id).value.trim(); };
+    ok = setErr('name', v('name').length < 3 ? 'Give the item a short name (3+ letters).' : '') && ok;
+    ok = setErr('category', !v('category') ? 'Pick the closest category.' : '') && ok;
+    var d = v('date');
+    ok = setErr('date', !d ? 'Choose a date.' : d > LF.today() ? 'That date is in the future.' : '') && ok;
+    ok = setErr('location', v('location').length < 2 ? 'Tell us the place on campus.' : '') && ok;
+    ok = setErr('desc', v('desc').length < 10 ? 'Add a few more details (at least 10 characters).' : '') && ok;
+    ok = setErr('contact', v('contact').length < 5 ? 'Add an email or phone so the admin can reach you.' : '') && ok;
+    return ok;
+  }
+
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    $('form-err').textContent = '';
+    if (!validate()) { var bad = document.querySelector('.invalid input, .invalid select, .invalid textarea'); if (bad) bad.focus(); return; }
+    var it = LF.addItem({
+      type: type(), name: $('name').value.trim(), category: $('category').value, date: $('date').value,
+      location: $('location').value.trim(), color: $('color').value.trim() || '—', desc: $('desc').value.trim(),
+      photo: photo, contact: $('contact').value.trim(), reporterId: user.id, reporterName: user.name
+    });
+    if (!it) { $('form-err').textContent = 'Could not save. Browser storage is full, try removing the photo or an old report.'; return; }
+    $('form').hidden = true;
+    $('done').hidden = false;
+    $('done-link').href = 'item.html?id=' + encodeURIComponent(it.id);
+    $('done-msg').textContent = it.approved
+      ? 'It is now on the board and anyone can search for it.'
+      : 'The administrator will review it first. You can see it under "My reports" in the meantime.';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Item details · Campus Lost &amp; Found</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="site-header"></div>
+<main class="wrap">
+  <a class="crumb" href="browse.html">← Back to all items</a>
+  <div id="view" style="margin-top:1rem"></div>
+</main>
+<div id="site-footer"></div>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+<script>
+LF.ready.then(function () {
+  var id = new URLSearchParams(location.search).get('id');
+  var it = id && LF.getItem(id);
+  var view = document.getElementById('view');
+  var user = LF.currentUser();
+
+  if (!it || (!it.approved && !(user && it.reporterId === user.id) && !LF.isAdmin())) {
+    view.innerHTML = '<div class="empty"><h2>We could not find that report</h2><p>It may have been removed or is still waiting for approval.</p><a class="btn" href="browse.html">Browse items</a></div>';
+    return;
+  }
+  document.title = it.name + ' · Campus Lost & Found';
+  var c = LF.cat(it.category);
+  var lost = it.type === 'lost';
+  var thumb = it.photo
+    ? '<div class="big-thumb" role="img" aria-label="Photo of the item" style="background-image:url(' + it.photo + ')"></div>'
+    : '<div class="big-thumb" style="background:' + (lost ? 'var(--lost-bg)' : 'var(--found-bg)') + '">' + c.icon + '</div>';
+
+  var mine = user && it.reporterId === user.id;
+  var claimBox;
+  if (it.status === 'returned') {
+    claimBox = '<div class="panel"><h3>This item has been returned 🎉</h3><p class="soft" style="margin:0">No need to keep looking. Thanks to everyone who helped.</p></div>';
+  } else if (mine) {
+    claimBox = '<div class="panel"><h3>This is your report</h3><p class="soft" style="margin:0">If someone contacts the administrator about it, the admin will get in touch with you using the private contact you gave.</p></div>';
+  } else {
+    claimBox =
+      '<form class="panel" id="claim" novalidate>' +
+      '<h3>' + (lost ? 'Did you find this item?' : 'Is this yours?') + '</h3>' +
+      '<p class="soft">' + (lost
+        ? 'Send the administrator a message. They will contact the owner.'
+        : 'Describe something only the owner would know. The administrator checks ownership before handing anything back.') + '</p>' +
+      '<div class="form-grid">' +
+      '<div data-f="cn"><label for="cn">Your name</label><input type="text" id="cn" maxlength="60"><div class="err"></div></div>' +
+      '<div data-f="cc"><label for="cc">Phone or email <small>(private)</small></label><input type="text" id="cc" maxlength="80"><div class="err"></div></div>' +
+      '<div class="full" data-f="cm"><label for="cm">Message</label><textarea id="cm" maxlength="500" placeholder="' + (lost ? 'Where is the item now?' : 'What is inside it, what marks does it have?') + '"></textarea><div class="err"></div></div>' +
+      '</div><button class="btn teal" type="submit">Send to administrator</button></form>';
+  }
+
+  view.innerHTML =
+    '<div class="detail"><div>' + thumb + '</div><div>' +
+    '<div class="row" style="justify-content:flex-start;gap:.6rem"><span class="tag ' + it.type + '">' + (lost ? 'Lost' : 'Found') + '</span>' + LF.badge(it) +
+    (!it.approved ? '<span class="pending-pill">Awaiting approval</span>' : '') + '</div>' +
+    '<h1 style="margin-top:.6rem">' + LF.esc(it.name) + '</h1>' +
+    '<dl><dt>Category</dt><dd>' + c.icon + ' ' + LF.esc(c.label) + '</dd>' +
+    '<dt>' + (lost ? 'Lost on' : 'Found on') + '</dt><dd>' + LF.prettyDate(it.date) + ' (' + LF.ago(it.date) + ')</dd>' +
+    '<dt>Location</dt><dd>' + LF.esc(it.location) + '</dd>' +
+    '<dt>Colour</dt><dd>' + LF.esc(it.color) + '</dd>' +
+    '<dt>Posted by</dt><dd>' + LF.esc(it.reporterName.split(' ')[0]) + ' <span class="soft">(contact details are private)</span></dd>' +
+    '<dt>Status</dt><dd>' + LF.statusLabel(it) + '</dd></dl>' +
+    '<h3>Description</h3><p>' + LF.esc(it.desc).replace(/\n/g, '<br>') + '</p>' +
+    claimBox + '</div></div>';
+
+  var form = document.getElementById('claim');
+  if (!form) return;
+  function setErr(f, m) {
+    var b = document.querySelector('[data-f=' + f + ']');
+    b.classList.toggle('invalid', !!m); b.querySelector('.err').textContent = m || ''; return !m;
+  }
+  if (user) { document.getElementById('cn').value = user.name; document.getElementById('cc').value = user.email; }
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var n = document.getElementById('cn').value.trim(), cc = document.getElementById('cc').value.trim(), m = document.getElementById('cm').value.trim();
+    var ok = setErr('cn', n.length < 2 ? 'Please enter your name.' : '');
+    ok = setErr('cc', cc.length < 5 ? 'Add a phone or email.' : '') && ok;
+    ok = setErr('cm', m.length < 10 ? 'Write a few more words (10+ characters).' : '') && ok;
+    if (!ok) return;
+    LF.addClaim({ itemId: it.id, itemName: it.name, name: n, contact: cc, message: m });
+    form.innerHTML = '<h3>Message sent ✅</h3><p class="soft" style="margin:0">The administrator will check the details and contact you. Please keep your phone or email handy.</p>';
+    LF.toast('Sent to the administrator');
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · Campus Lost &amp; Found</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="site-header"></div>
+<main class="wrap" style="max-width:520px">
+  <div class="page-head">
+    <h1>Student account</h1>
+    <p>An account lets us tie each report to a person, so you can find your own posts later.</p>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="on" id="tab-in" type="button">Sign in</button>
+    <button id="tab-up" type="button">Create account</button>
+  </div>
+
+  <form class="panel" id="form-in" novalidate>
+    <div class="form-grid">
+      <div class="full"><label for="in-email">Email</label><input type="email" id="in-email" autocomplete="email" required></div>
+      <div class="full"><label for="in-pass">Password</label><input type="password" id="in-pass" autocomplete="current-password" required></div>
+    </div>
+    <p class="err" id="in-err" role="alert"></p>
+    <button class="btn" type="submit">Sign in</button>
+  </form>
+
+  <form class="panel" id="form-up" novalidate hidden>
+    <div class="form-grid">
+      <div class="full"><label for="up-name">Full name</label><input type="text" id="up-name" autocomplete="name" required></div>
+      <div class="full"><label for="up-email">Email</label><input type="email" id="up-email" autocomplete="email" required></div>
+      <div class="full"><label for="up-pass">Password <small>(at least 6 characters)</small></label><input type="password" id="up-pass" autocomplete="new-password" required></div>
+    </div>
+    <p class="err" id="up-err" role="alert"></p>
+    <button class="btn teal" type="submit">Create account</button>
+  </form>
+
+  <p class="soft" style="margin-top:1.2rem">Are you the administrator? <a href="admin.html">Go to the admin area</a>.</p>
+</main>
+<div id="site-footer"></div>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+<script>
+LF.ready.then(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var next = new URLSearchParams(location.search).get('next');
+  if (!next || !/^[a-z]+\.html(\?.*)?$/i.test(next)) next = 'index.html';
+
+  function show(which) {
+    $('form-in').hidden = which !== 'in';
+    $('form-up').hidden = which !== 'up';
+    $('tab-in').classList.toggle('on', which === 'in');
+    $('tab-up').classList.toggle('on', which === 'up');
+  }
+  $('tab-in').onclick = function () { show('in'); };
+  $('tab-up').onclick = function () { show('up'); };
+  if (LF.currentUser()) location.replace(next);
+
+  $('form-in').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var email = $('in-email').value, pass = $('in-pass').value;
+    if (!email.trim() || !pass) { $('in-err').textContent = 'Please enter your email and password.'; return; }
+    LF.signIn(email, pass).then(function () { location.href = next; })
+      .catch(function (err) { $('in-err').textContent = err.message; });
+  });
+
+  $('form-up').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var name = $('up-name').value, email = $('up-email').value, pass = $('up-pass').value;
+    var er = $('up-err');
+    if (name.trim().length < 2) { er.textContent = 'Please enter your name.'; return; }
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) { er.textContent = 'That email does not look right.'; return; }
+    if (pass.length < 6) { er.textContent = 'Password needs at least 6 characters.'; return; }
+    LF.signUp(name, email, pass).then(function () { location.href = next; })
+      .catch(function (err) { er.textContent = err.message; });
+  });
+});
+</script>
+</body>
+</html>

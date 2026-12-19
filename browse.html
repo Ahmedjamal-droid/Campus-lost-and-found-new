@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Browse items · Campus Lost &amp; Found</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="site-header"></div>
+<main class="wrap">
+  <div class="page-head">
+    <h1>Browse &amp; search</h1>
+    <p>Type what you're looking for, or narrow it down by category and status.</p>
+  </div>
+
+  <div class="seg" id="type-seg" role="group" aria-label="Report type">
+    <button data-type="all" class="on">All</button>
+    <button data-type="lost">Lost items</button>
+    <button data-type="found">Found items</button>
+    <button data-type="mine" id="mine-btn">My reports</button>
+  </div>
+
+  <div class="filters">
+    <div class="q"><label for="q">Search</label><input type="search" id="q" placeholder="e.g. keys, bottle, library…"></div>
+    <div><label for="cat">Category</label><select id="cat"><option value="">All categories</option></select></div>
+    <div><label for="status">Status</label>
+      <select id="status"><option value="">Any status</option><option value="open">Open (not returned)</option><option value="review">Under review</option><option value="returned">Returned</option></select></div>
+    <div><label for="sort">Sort by</label>
+      <select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="az">Name A to Z</option></select></div>
+  </div>
+
+  <p class="count" id="count" aria-live="polite"></p>
+  <div class="grid" id="results"></div>
+</main>
+<div id="site-footer"></div>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+<script>
+LF.ready.then(function () {
+  var params = new URLSearchParams(location.search);
+  var state = { type: params.get('type') || 'all', q: params.get('q') || '' };
+  var $ = function (id) { return document.getElementById(id); };
+
+  LF.CATEGORIES.forEach(function (c) {
+    $('cat').insertAdjacentHTML('beforeend', '<option value="' + c.id + '">' + c.icon + ' ' + LF.esc(c.label) + '</option>');
+  });
+  $('q').value = state.q;
+
+  function words(s) { return s.toLowerCase().split(/\s+/).filter(Boolean); }
+
+  function run() {
+    var user = LF.currentUser();
+    var pool = state.type === 'mine'
+      ? (user ? LF.items().filter(function (i) { return i.reporterId === user.id; }) : [])
+      : LF.publicItems();
+    var ws = words($('q').value);
+    var cat = $('cat').value, st = $('status').value;
+
+    var out = pool.filter(function (i) {
+      if (state.type === 'lost' && i.type !== 'lost') return false;
+      if (state.type === 'found' && i.type !== 'found') return false;
+      if (cat && i.category !== cat) return false;
+      if (st === 'open' && i.status === 'returned') return false;
+      if (st === 'review' && i.status !== 'review') return false;
+      if (st === 'returned' && i.status !== 'returned') return false;
+      if (ws.length) {
+        var hay = (i.name + ' ' + i.location + ' ' + i.desc + ' ' + i.color + ' ' + LF.cat(i.category).label).toLowerCase();
+        return ws.every(function (w) { return hay.indexOf(w) !== -1; });
+      }
+      return true;
+    });
+
+    var sort = $('sort').value;
+    out.sort(function (a, b) {
+      if (sort === 'az') return a.name.localeCompare(b.name);
+      if (sort === 'old') return a.created - b.created;
+      return b.created - a.created;
+    });
+
+    $('count').textContent = out.length + (out.length === 1 ? ' report found' : ' reports found');
+    if (!out.length) {
+      var msg = state.type === 'mine' && !user
+        ? 'Sign in to see the reports you posted. <a href="login.html?next=browse.html">Sign in</a>'
+        : 'Nothing matches yet. Try fewer words, or <a href="report.html">post a report</a> so others can help.';
+      $('results').innerHTML = '<div class="empty" style="grid-column:1/-1">' + msg + '</div>';
+      return;
+    }
+    $('results').innerHTML = out.map(function (i) {
+      var pending = !i.approved ? '<span class="pending-pill" style="position:absolute;top:8px;right:8px;z-index:3">Awaiting approval</span>' : '';
+      return '<div style="position:relative">' + pending + LF.card(i) + '</div>';
+    }).join('');
+  }
+
+  document.querySelectorAll('#type-seg button').forEach(function (b) {
+    b.classList.toggle('on', b.dataset.type === state.type);
+    b.addEventListener('click', function () {
+      state.type = b.dataset.type;
+      document.querySelectorAll('#type-seg button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      run();
+    });
+  });
+  ['q', 'cat', 'status', 'sort'].forEach(function (id) {
+    $(id).addEventListener(id === 'q' ? 'input' : 'change', run);
+  });
+  run();
+});
+</script>
+</body>
+</html>

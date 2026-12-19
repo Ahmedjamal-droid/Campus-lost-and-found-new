@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Campus Lost &amp; Found</title>
+<meta name="description" content="Report and find lost items on campus in one organized place.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="site-header"></div>
+<main>
+  <div class="wrap">
+    <section class="hero">
+      <div>
+        <h1>Lost something on campus? <mark>Let's find it.</mark></h1>
+        <p class="lead">Books, keys, cards, headphones. Stop digging through class groups and ask-around chains. Post it here once, and everyone on campus can search it.</p>
+        <div class="actions">
+          <a class="btn" href="report.html">I lost something</a>
+          <a class="btn teal" href="report.html?type=found">I found something</a>
+          <a class="btn ghost" href="browse.html">Browse all items</a>
+        </div>
+      </div>
+      <div class="board" aria-hidden="true">
+        <div class="note n1">Lost: blue bottle, library 2nd floor 😭</div>
+        <div class="note n2">Found keys near main gate, red keychain!</div>
+        <div class="note n3">Whose ID card is this??</div>
+      </div>
+    </section>
+
+    <div class="stats" id="stats"></div>
+
+    <section class="block">
+      <div class="section-head">
+        <div><h2>Latest on the board</h2><p class="soft" style="margin:0">Fresh reports from students around campus.</p></div>
+        <a class="btn small ghost" href="browse.html">See everything →</a>
+      </div>
+      <div class="grid home-grid" id="latest"></div>
+    </section>
+
+    <section class="block">
+      <h2>How it works</h2>
+      <div class="steps">
+        <div class="step"><h3>Post a report</h3><p>Pick Lost or Found, add the item name, place, date and a short description. A photo helps but is optional.</p></div>
+        <div class="step"><h3>Search the board</h3><p>Type an item name or choose a category. Every report shows its date, location and current status.</p></div>
+        <div class="step"><h3>Claim it safely</h3><p>Think it's yours? Message the administrator. They check ownership first, then hand it back and mark it Returned.</p></div>
+      </div>
+    </section>
+  </div>
+</main>
+<div id="site-footer"></div>
+<script src="js/firebase-config.js"></script>
+<script src="js/app.js"></script>
+<script>
+  LF.ready.then(function () {
+    var all = LF.publicItems();
+    var open = all.filter(function (i) { return i.status !== 'returned'; });
+    function n(list) { return list.length; }
+    document.getElementById('stats').innerHTML =
+      '<div class="stat"><b>' + n(all) + '</b><span>Total reports</span></div>' +
+      '<div class="stat"><b>' + n(open.filter(function (i) { return i.type === 'lost'; })) + '</b><span>Items still missing</span></div>' +
+      '<div class="stat"><b>' + n(open.filter(function (i) { return i.type === 'found'; })) + '</b><span>Found, waiting for owner</span></div>' +
+      '<div class="stat"><b>' + n(all.filter(function (i) { return i.status === 'returned'; })) + '</b><span>Returned to owners</span></div>';
+    var latest = all.slice().sort(function (a, b) { return b.created - a.created; }).slice(0, 4);
+    document.getElementById('latest').innerHTML = latest.length
+      ? latest.map(LF.card).join('')
+      : '<div class="empty">No reports yet. Be the first to post one.</div>';
+  });
+</script>
+</body>
+</html>
